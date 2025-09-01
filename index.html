@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ふるさと納税 目安シミュレーター（超かんたん版）</title>
+<style>
+  :root{--c:#4f46e5}body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,"Apple Color Emoji","Segoe UI Emoji";margin:0;background:#f8fafc;color:#0f172a}
+  .wrap{max-width:960px;margin:auto;padding:24px}
+  .card{background:#fff;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,.06);padding:16px;margin:12px 0}
+  label{display:block;margin:10px 0 6px;font-size:12px;color:#475569}
+  input[type="number"], input[type="text"]{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .btn{background:var(--c);color:#fff;border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
+  .muted{color:#64748b;font-size:12px}
+  .stat{background:#f1f5f9;border-radius:12px;padding:10px}
+  .result{font-size:28px;font-weight:800;letter-spacing:.5px}
+</style>
+<div class="wrap">
+  <h1>ふるさと納税 目安シミュレーター</h1>
+  <p class="muted">年収と家族構成から寄付上限の<strong>概算</strong>を計算します（簡易版）。</p>
+
+  <div class="row">
+    <div class="card">
+      <label>年収（給与収入・税込）</label>
+      <input id="income" type="number" step="10000" value="6000000" placeholder="例: 6000000">
+
+      <div style="display:flex;align-items:center;gap:8px;margin:12px 0">
+        <input id="spouse" type="checkbox">
+        <span class="muted">配偶者控除の対象となる配偶者がいる</span>
+      </div>
+
+      <label>扶養親族（16歳以上）人数</label>
+      <input id="deps" type="number" step="1" value="0" min="0">
+
+      <label>特定扶養（19〜22歳）人数</label>
+      <input id="sdeps" type="number" step="1" value="0" min="0">
+
+      <label>社会保険料率の推定（%）<span class="muted" id="sirNote"></span></label>
+      <input id="sir" type="range" min="5" max="25" step="1" value="15">
+
+      <label>その他の所得控除（年間・任意）</label>
+      <input id="other" type="number" step="10000" value="0">
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn" onclick="calc()">計算する</button>
+        <button class="btn" style="background:#0ea5e9" onclick="copyResult()">結果をコピー</button>
+      </div>
+      <p class="muted">※復興特別所得税や配偶者特別控除の段階などは省略。概算です。</p>
+    </div>
+
+    <div class="card">
+      <div class="muted">寄付上限の目安（1万円単位切り捨て）</div>
+      <div id="cap" class="result">¥0</div>
+      <div class="row" style="margin-top:8px">
+        <div class="stat">
+          <div class="muted">千円単位の概算</div>
+          <div id="capk" style="font-weight:700;font-size:18px">¥0</div>
+        </div>
+        <div class="stat">
+          <div class="muted">推定所得税率</div>
+          <div id="itr" style="font-weight:700;font-size:18px">0%</div>
+        </div>
+        <div class="stat">
+          <div class="muted">給与所得（概算）</div>
+          <div id="sal" style="font-weight:700;font-size:18px">¥0</div>
+        </div>
+        <div class="stat">
+          <div class="muted">住民税課税所得（概算）</div>
+          <div id="restx" style="font-weight:700;font-size:18px">¥0</div>
+        </div>
+      </div>
+
+      <details style="margin-top:8px">
+        <summary class="muted">計算の前提と式（クリックで展開）</summary>
+        <ul class="muted">
+          <li>給与所得控除：令和2年以降の式。</li>
+          <li>基礎控除：所得税48万円／住民税43万円（高所得者の逓減は未対応）。</li>
+          <li>配偶者控除：目安で IT=38万円／住民=33万円。</li>
+          <li>扶養控除：一般38/33万円、特定63/45万円。</li>
+          <li>住民税所得割=住民税課税所得×10%（目安）。</li>
+          <li>上限近似：(住民税所得割×20%) / (0.90−所得税率) + 2,000。</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+const JPY = n => new Intl.NumberFormat('ja-JP').format(Math.max(0, Math.round(n)));
+const toNum = v => { const n = Number(String(v).replace(/[^0-9.-]/g,'')); return isNaN(n)?0:n; };
+
+function salaryIncomeDeduction(y){
+  if (y <= 1800000) return 550000;
+  if (y <= 3600000) return Math.floor(y*0.3 + 80000);
+  if (y <= 6600000) return Math.floor(y*0.2 + 440000);
+  if (y <= 8500000) return Math.floor(y*0.1 + 1100000);
+  return 1950000;
+}
+function incomeTaxRate(t){
+  if (t <= 1950000) return 0.05;
+  if (t <= 3300000) return 0.10;
+  if (t <= 6950000) return 0.20;
+  if (t <= 9000000) return 0.23;
+  if (t <= 18000000) return 0.33;
+  if (t <= 40000000) return 0.40;
+  return 0.45;
+}
+
+function calc(){
+  const income = toNum(document.getElementById('income').value);
+  const spouse = document.getElementById('spouse').checked;
+  const deps = Math.max(0, toNum(document.getElementById('deps').value));
+  const sdeps = Math.max(0, toNum(document.getElementById('sdeps').value));
+  const sir = toNum(document.getElementById('sir').value);
+  const other = toNum(document.getElementById('other').value);
+
+  document.getElementById('sirNote').textContent = `（現在：${sir}% ≒ ¥${JPY(Math.floor(income*sir/100))}）`;
+
+  const salaryIncome = Math.max(0, income - salaryIncomeDeduction(income));
+  const estSocialIns = Math.floor(income * sir / 100);
+
+  const basicIT = 480000, basicRes = 430000;
+  const spouseIT = spouse ? 380000 : 0, spouseRes = spouse ? 330000 : 0;
+  const depIT = deps*380000 + sdeps*(630000-380000);
+  const depRes = deps*330000 + sdeps*(450000-330000);
+
+  const itDeds = basicIT + spouseIT + depIT + estSocialIns + other;
+  const resDeds = basicRes + spouseRes + depRes + estSocialIns + other;
+
+  const itTaxable = Math.max(0, salaryIncome - itDeds);
+  const resTaxable = Math.max(0, salaryIncome - resDeds);
+
+  const itRate = incomeTaxRate(itTaxable);
+  const residentIncomeTax = Math.floor(resTaxable * 0.10);
+  const residentCap = Math.floor(residentIncomeTax * 0.20);
+  const denom = 0.90 - itRate;
+  const approxDonationCap = denom>0 ? Math.floor(residentCap/denom + 2000) : 0;
+  const capK = Math.floor(approxDonationCap/1000)*1000;
+  const capMan = Math.floor(approxDonationCap/10000)*10000;
+
+  document.getElementById('cap').textContent = `¥${JPY(capMan)}`;
+  document.getElementById('capk').textContent = `¥${JPY(capK)}`;
+  document.getElementById('itr').textContent = `${(itRate*100).toFixed(0)}%`;
+  document.getElementById('sal').textContent = `¥${JPY(salaryIncome)}`;
+  document.getElementById('restx').textContent = `¥${JPY(resTaxable)}`;
+
+  window._shareText = `年収${JPY(income)}円・配偶者控除${spouse?'あり':'なし'}・扶養${deps}人(特定${sdeps}人) → ふるさと納税の目安上限: 約¥${JPY(capMan)}`;
+}
+function copyResult(){
+  navigator.clipboard.writeText(window._shareText || '').then(()=>alert('コピーしました')).catch(()=>alert('コピー失敗'));
+}
+calc();
+</script>
+</html>
